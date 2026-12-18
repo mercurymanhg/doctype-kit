@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "doctype-kit"
+version = "0.1.0"
+description = "A template for document parsers: one folder per document type, any model behind one interface."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.optional-dependencies]
+pdf = ["pypdf>=4"]
+ocr = ["pytesseract", "pillow"]
+aws = ["boto3"]
+gcp = ["google-genai", "google-cloud-documentai", "google-cloud-storage"]
+hf = ["transformers", "torch", "sentence-transformers"]
+pgvector = ["psycopg[binary]>=3.1"]
+api = ["fastapi", "uvicorn"]
+dev = ["fastapi", "httpx"]
+
+[project.scripts]
+dtk = "doctypekit.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["doctypekit*"]

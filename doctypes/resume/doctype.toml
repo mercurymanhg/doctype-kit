@@ -1,0 +1,7 @@
+name = "resume"
+version = "1.0.0"
+description = "A person's CV or resume: contact details, skills, work history, education"
+keywords = ["resume", "curriculum vitae", "work experience", "education", "skills"]
+
+[pipeline]
+chunk_chars = 800

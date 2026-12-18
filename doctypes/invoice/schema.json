@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["invoice_number", "supplier", "total"],
+  "properties": {
+    "invoice_number": {"type": "string", "minLength": 1},
+    "supplier": {"type": "string", "minLength": 1},
+    "customer": {"type": ["string", "null"]},
+    "issue_date": {"type": ["string", "null"], "format": "date"},
+    "due_date": {"type": ["string", "null"], "format": "date"},
+    "currency": {"type": ["string", "null"], "pattern": "^[A-Z]{3}$"},
+    "line_items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["description", "amount"],
+        "properties": {
+          "description": {"type": "string"},
+          "quantity": {"type": ["number", "null"]},
+          "unit_price": {"type": ["number", "null"]},
+          "amount": {"type": "number"}
+        }
+      }
+    },
+    "subtotal": {"type": ["number", "null"]},
+    "tax": {"type": ["number", "null"]},
+    "total": {"type": "number", "minimum": 0}
+  }
+}

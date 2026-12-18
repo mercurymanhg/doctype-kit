@@ -1,0 +1,12 @@
+Adaeze Okafor
+adaeze.okafor@example.org | Manchester, UK
+
+SKILLS
+Python, PostgreSQL, Kubernetes, technical writing
+
+WORK EXPERIENCE
+Senior Data Engineer, Tidewater Analytics          2021 - present
+Data Engineer, Mill Road Logistics                 2017 - 2021
+
+EDUCATION
+BSc Computer Science, University of Leeds, 2017

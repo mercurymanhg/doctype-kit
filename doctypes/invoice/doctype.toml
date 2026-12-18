@@ -1,0 +1,4 @@
+name = "invoice"
+version = "1.0.0"
+description = "Supplier invoice: parties, dates, line items and totals"
+keywords = ["invoice", "bill to", "amount due", "invoice number", "subtotal"]

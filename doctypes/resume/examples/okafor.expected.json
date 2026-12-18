@@ -1,0 +1,11 @@
+{
+  "name": "Adaeze Okafor",
+  "email": "adaeze.okafor@example.org",
+  "location": "Manchester, UK",
+  "skills": ["Python", "PostgreSQL", "Kubernetes", "technical writing"],
+  "experience": [
+    {"employer": "Tidewater Analytics", "title": "Senior Data Engineer", "start_year": 2021, "end_year": null},
+    {"employer": "Mill Road Logistics", "title": "Data Engineer", "start_year": 2017, "end_year": 2021}
+  ],
+  "education": ["BSc Computer Science, University of Leeds, 2017"]
+}

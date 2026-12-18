@@ -1,0 +1,23 @@
+NORTHWIND PAPER SUPPLY LTD
+14 Canal Street, Leeds LS1 4AB
+
+INVOICE
+
+Invoice number: NW-004217
+Issue date: 3 March 2025
+Due date: 2 April 2025
+
+Bill to:
+Harbour Lane Bakery
+9 Harbour Lane, Whitby
+
+Description                     Qty    Unit price    Amount
+Kraft paper bags, large         400        0.12       48.00
+Greaseproof sheets, box           6       14.50       87.00
+Delivery                          1       15.00       15.00
+
+Subtotal                                             150.00
+VAT 20%                                               30.00
+Amount due (GBP)                                     180.00
+
+Payment by bank transfer within 30 days.

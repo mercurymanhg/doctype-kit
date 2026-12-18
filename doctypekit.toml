@@ -1,0 +1,88 @@
+# doctype-kit configuration. Order of precedence:
+#   built-in defaults < this file < [profiles.<name>] < DTK_<SECTION>__<KEY> environment
+# Pick a profile with `dtk --profile aws ...` or DTK_PROFILE=aws.
+# Secrets never go here: sections name the environment variable that holds them.
+
+doctype_paths = ["doctypes"]
+plugins = []            # extra modules that register providers, e.g. ["mycompany.dtk_providers"]
+
+[parser]
+ocr = "tesseract"       # used for images, and for PDFs with no text layer when it reads PDFs
+# [parser.by_suffix]
+# ".pdf" = "documentai"
+
+[llm]
+provider = "openai_compat"
+base_url = "http://localhost:11434/v1"   # Ollama's default address
+model = ""                               # set to a model you have pulled
+json_mode = "object"                     # object | schema | none
+
+[embedder]
+provider = "hash"
+
+[store]
+provider = "jsonl"
+path = ".doctypekit/store.jsonl"
+
+[sink]
+provider = "stdout"
+
+[queue]
+provider = "dir"
+path = "inbox"
+
+[pipeline]
+max_bytes = 25000000
+max_chars = 60000
+repairs = 1
+chunk_chars = 1200
+chunk_overlap = 150
+embed = true
+
+# --- profiles: each one overrides the sections above -------------------------------
+
+[profiles.aws.parser]
+ocr = "textract"
+[profiles.aws.llm]
+provider = "bedrock"
+model = ""              # a Bedrock model id or inference profile id
+region = "us-east-1"
+[profiles.aws.embedder]
+provider = "bedrock"
+model = ""              # a Titan text embedding model id
+region = "us-east-1"
+[profiles.aws.store]
+provider = "pgvector"
+[profiles.aws.queue]
+provider = "sqs"
+url = ""
+
+[profiles.gcp.parser]
+ocr = "documentai"
+project = ""
+location = "us"
+processor_id = ""
+[profiles.gcp.llm]
+provider = "vertex"
+model = ""
+project = ""
+location = "us-central1"
+[profiles.gcp.embedder]
+provider = "vertex"
+model = ""
+project = ""
+location = "us-central1"
+
+[profiles.hf.llm]
+provider = "huggingface"
+model = ""              # Hub id or local path of a chat model
+[profiles.hf.embedder]
+provider = "huggingface"
+model = ""              # a sentence-transformers model
+
+# Hosted open models through Hugging Face's OpenAI-compatible router.
+[profiles.hf_hosted.llm]
+provider = "openai_compat"
+base_url = "https://router.huggingface.co/v1"
+api_key_env = "HF_TOKEN"
+model = ""

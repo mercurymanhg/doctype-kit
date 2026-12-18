@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "experience"],
+  "properties": {
+    "name": {"type": "string", "minLength": 1},
+    "email": {"type": ["string", "null"], "pattern": "^[^@\\s]+@[^@\\s]+$"},
+    "location": {"type": ["string", "null"]},
+    "skills": {"type": "array", "items": {"type": "string"}},
+    "experience": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["employer", "title"],
+        "properties": {
+          "employer": {"type": "string"},
+          "title": {"type": "string"},
+          "start_year": {"type": ["integer", "null"], "minimum": 1950},
+          "end_year": {"type": ["integer", "null"], "minimum": 1950}
+        }
+      }
+    },
+    "education": {"type": "array", "items": {"type": "string"}}
+  }
+}
