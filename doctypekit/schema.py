@@ -8,6 +8,7 @@ oneOf or conditionals, swap this function for the `jsonschema` package.
 from __future__ import annotations
 
 import datetime
+import math
 import re
 
 from .core import Issue
@@ -15,7 +16,8 @@ from .core import Issue
 TYPES = {
     "string": lambda v: isinstance(v, str),
     "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
-    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    "integer": lambda v: (isinstance(v, int) and not isinstance(v, bool))
+               or (isinstance(v, float) and v.is_integer()),
     "boolean": lambda v: isinstance(v, bool),
     "object": lambda v: isinstance(v, dict),
     "array": lambda v: isinstance(v, list),
@@ -31,10 +33,13 @@ def validate(value, schema: dict, path: str = "") -> list:
         types = [types] if isinstance(types, str) else types
         if not any(TYPES.get(t, lambda v: True)(value) for t in types):
             return [Issue(here, f"expected {' or '.join(types)}, got {type(value).__name__}")]
+    if isinstance(value, float) and not math.isfinite(value):
+        return [Issue(here, "not a finite number")]
+    if "enum" in schema and not any(
+            item == value and isinstance(item, bool) == isinstance(value, bool) for item in schema["enum"]):
+        issues.append(Issue(here, f"must be one of {schema['enum']}"))
     if value is None:
         return issues
-    if "enum" in schema and value not in schema["enum"]:
-        issues.append(Issue(here, f"must be one of {schema['enum']}"))
 
     if isinstance(value, str):
         if len(value) < schema.get("minLength", 0):
@@ -45,6 +50,8 @@ def validate(value, schema: dict, path: str = "") -> list:
             issues.append(Issue(here, f"does not match {schema['pattern']}"))
         if schema.get("format") == "date":
             try:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                    raise ValueError
                 datetime.date.fromisoformat(value)
             except ValueError:
                 issues.append(Issue(here, "not an ISO date (YYYY-MM-DD)"))

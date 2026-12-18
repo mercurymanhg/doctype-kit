@@ -56,13 +56,14 @@ Force a parser for a suffix:
 | `huggingface` | `model` (sentence-transformers) |
 
 Changing the embedder changes the vector size. Start a new store when you switch.
+Texts are sent `batch` at a time (default 64).
 
 ## Vector storage: `[store]`
 
 | Provider | Settings |
 |---|---|
-| `jsonl` | `path` |
-| `pgvector` | `table`, `dsn_env`. Uses the standard `PG*` variables when `dsn_env` is unset. Creates the table on first write. |
+| `jsonl` | `path`. The file is created readable by its owner only. |
+| `pgvector` | `table`, `dsn_env`. Uses the standard `PG*` variables when `dsn_env` is unset. Creates the table on first write; have an admin run `CREATE EXTENSION vector` once so the application role does not need that right. |
 | `none` | Discards chunks. Or set `pipeline.embed = false`. |
 
 ## Results: `[sink]`
@@ -71,10 +72,15 @@ Changing the embedder changes the vector size. Start a new store when you switch
 |---|---|
 | `stdout` | |
 | `file` | `path` (JSON lines) |
-| `webhook` | `url`, `secret_env`, `timeout`. Signs the body: `X-DTK-Signature: sha256=<HMAC-SHA256 hex>`. |
+| `webhook` | `url`, `secret_env`, `timeout` |
 
-A webhook that answers with an error fails the run. In the worker that leaves the
-document in the queue to be retried.
+With `secret_env` set, each request carries `X-DTK-Timestamp` (Unix seconds) and
+`X-DTK-Signature: sha256=<hex>`, the HMAC-SHA256 of `<timestamp>.<raw body>` under the
+secret. The receiver should recompute it and reject old timestamps. If the variable is
+named but empty, nothing is sent and the run fails. Use an `https://` URL.
+
+A webhook that answers with an error fails the run, and the worker hands the document
+back to its queue: SQS redelivers it, the `dir` queue moves it to `failed/`.
 
 ## Input: fetchers and `[queue]`
 
@@ -83,8 +89,11 @@ Anything larger than `pipeline.max_bytes` is refused.
 
 | Queue | Settings | Behaviour |
 |---|---|---|
-| `dir` | `path`, `idle_seconds` | Files move to `done/` or `failed/` inside the folder. |
-| `sqs` | `url`, `region`, `batch`, `wait_seconds` | Accepts S3 event notifications, `{"uri": "..."}`, or a bare URI. A failed message is left for the visibility timeout and the queue's dead-letter policy. |
+| `dir` | `path`, `idle_seconds` | Files move to `done/` or `failed/` inside the folder. Move a file back to retry it. Symlinks are ignored. |
+| `sqs` | `url`, `region`, `batch` (default 1), `wait_seconds`, `allowed_schemes` (default `["s3"]`), `buckets` | Accepts S3 event notifications (direct or through SNS), `{"uri": "..."}`, or a bare URI. A message is deleted only when every document in it succeeded; otherwise it returns after the visibility timeout and follows the queue's dead-letter policy. Configure one. |
+
+Whoever can send to the SQS queue decides what the worker reads. URIs outside
+`allowed_schemes`, and outside `buckets` when that list is set, are never fetched.
 
 ## Writing your own
 

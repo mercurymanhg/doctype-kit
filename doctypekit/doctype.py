@@ -14,9 +14,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import config as config_mod
+from .core import NotFound
 
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 VERSION = re.compile(r"^\d+(\.\d+)*$")
+# A doc type may tune the model, never redirect it: provider, base_url and api_key_env
+# stay with the operator's config.
+LLM_OVERRIDES = {"model", "temperature", "max_tokens", "json_mode", "timeout"}
 
 
 @dataclass
@@ -53,7 +57,8 @@ class DocType:
         pairs = []
         for expected in sorted((self.path / "examples").glob("*.expected.json")):
             stem = expected.name[: -len(".expected.json")]
-            inputs = [p for p in expected.parent.glob(stem + ".*") if p != expected]
+            inputs = sorted(p for p in expected.parent.iterdir()
+                            if p.stem == stem and not p.name.endswith(".expected.json"))
             if inputs:
                 pairs.append((inputs[0], json.loads(expected.read_text())))
         return pairs
@@ -67,6 +72,9 @@ def load_one(folder: Path) -> DocType:
         raise ValueError(f"{folder}: name must be lowercase letters, digits and underscores")
     if not VERSION.match(version):
         raise ValueError(f"{folder}: version must look like 1.0.0")
+    refused = set(meta.get("llm", {})) - LLM_OVERRIDES
+    if refused:
+        raise ValueError(f"{folder}: [llm] may only set {sorted(LLM_OVERRIDES)}, not {sorted(refused)}")
     for required in ("schema.json", "prompt.md"):
         if not (folder / required).is_file():
             raise ValueError(f"{folder}: {required} is missing")
@@ -99,7 +107,7 @@ class DocTypes:
             if doctype.name == name and version in ("", doctype.version):
                 return doctype
         known = ", ".join(d.ref for d in self.items) or "none"
-        raise KeyError(f"unknown doc type '{ref}'. Known: {known}")
+        raise NotFound(f"unknown doc type '{ref}'. Known: {known}")
 
 
 def load_all(cfg: dict) -> DocTypes:
@@ -157,10 +165,12 @@ def new(cfg: dict, name: str, source: DocType | None = None, version: str = "") 
     """Create a doc type folder: a blank template, or a copy of `source` to tailor."""
     if not NAME.match(name):
         raise ValueError("name must be lowercase letters, digits and underscores")
-    version = version or (source.version if source and source.name != name else "0.1.0")
+    existing = load_all(cfg)
+    if not version and any(d.name == name for d in existing.items):
+        raise ValueError(f"{name} already exists; pass --version for the new one")
+    version = version or (source.version if source else "0.1.0")
     if not VERSION.match(version):
         raise ValueError("version must look like 1.0.0")
-    existing = load_all(cfg)
     if any(d.ref == f"{name}@{version}" for d in existing.items):
         raise ValueError(f"{name}@{version} already exists; pass a different --version")
     base = config_mod.resolve(cfg, cfg["doctype_paths"][0])

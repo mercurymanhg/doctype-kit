@@ -13,8 +13,6 @@ from ..registry import register
 
 
 def _call(cfg: dict, path: str, payload: dict) -> dict:
-    if not cfg.get("model"):
-        raise ProviderError("set a model name in the config, e.g. [llm] model = \"...\"")
     key = os.environ.get(cfg.get("api_key_env", ""), "")
     headers = {"Authorization": f"Bearer {key}"} if key else {}
     return post_json(cfg["base_url"].rstrip("/") + path, payload, headers, cfg.get("timeout", 120))
@@ -39,7 +37,7 @@ class OpenAICompatLLM(LLM):
         try:
             return answer["choices"][0]["message"]["content"] or ""
         except (KeyError, IndexError, TypeError) as exc:
-            raise ProviderError(f"unexpected answer from {self.cfg['base_url']}: {str(answer)[:300]}") from exc
+            raise ProviderError(f"unexpected answer shape from {self.cfg['base_url']}") from exc
 
 
 @register("embedder", "openai_compat")
@@ -49,4 +47,4 @@ class OpenAICompatEmbedder(Embedder):
         try:
             return [row["embedding"] for row in sorted(answer["data"], key=lambda r: r["index"])]
         except (KeyError, TypeError) as exc:
-            raise ProviderError(f"unexpected embeddings answer: {str(answer)[:300]}") from exc
+            raise ProviderError(f"unexpected embeddings answer shape from {self.cfg['base_url']}") from exc

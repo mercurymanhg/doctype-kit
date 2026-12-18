@@ -10,7 +10,7 @@ version = "1.0.0"         # digits and dots
 description = "Supplier invoice: parties, dates, line items and totals"
 keywords = ["invoice", "bill to", "amount due"]
 
-[llm]                     # optional: overrides the global [llm] section for this type
+[llm]                     # optional: model, temperature, max_tokens, json_mode, timeout
 model = "a-larger-model"
 
 [pipeline]                # optional: overrides the global [pipeline] section
@@ -18,6 +18,9 @@ max_chars = 120000
 chunk_chars = 800
 embed = false
 ```
+
+`[llm]` accepts only those five keys. A doc type folder cannot point documents at another
+endpoint or name a credential; loading one that tries is an error.
 
 `description` is shown to the model when it has to classify a document, so write it for
 that reader. `keywords` are counted in the first 4,000 characters; the type with the
@@ -46,7 +49,7 @@ ambiguous cases you have seen. Add a rule each time `dtk eval` shows a repeated 
 
 ```python
 def postprocess(data, document):
-    """Normalise before validation. Return the dict."""
+    """Normalise the model's answer before the schema check. Return the dict."""
     data["currency"] = (data.get("currency") or "").upper() or None
     return data
 
@@ -60,6 +63,10 @@ def validate(data, document):
 An issue with severity `error` (the default) sets `needs_review` on the result. A
 `warning` is recorded but does not.
 
+`validate` runs only on data that passed the schema, so it can rely on the types. A hook
+that raises does not stop the pipeline: the error becomes an issue and the document goes
+to review.
+
 ## examples/
 
 Pairs of `<name>.<ext>` and `<name>.expected.json`. `dtk eval <doctype>` extracts each
@@ -72,8 +79,8 @@ invoice@1.0.0: 95.2%
 ```
 
 Strings compare without regard to case or surrounding spaces; numbers within 0.005.
-`dtk eval --min 0.95` exits 1 below the threshold, which makes it usable as a CI gate
-when CI has a model to call.
+`dtk eval --min 0.95` exits 1 below the threshold, or when a type has no examples, which
+makes it usable as a CI gate when CI has a model to call.
 
 ## Improving a type
 

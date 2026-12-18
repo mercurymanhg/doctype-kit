@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import time
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass, field
@@ -48,6 +49,14 @@ class ProviderError(RuntimeError):
     """A provider could not do its job. The message says what to configure or install."""
 
 
+class DocumentError(ProviderError):
+    """The document itself cannot be processed. The message is safe to show its sender."""
+
+
+class NotFound(LookupError):
+    """A doc type or profile name that does not exist."""
+
+
 def need(module: str, extra: str):
     """Import an optional dependency, or explain which extra provides it."""
     import importlib
@@ -61,14 +70,16 @@ def need(module: str, extra: str):
 
 def post_json(url: str, payload, headers: dict | None = None, timeout: float = 60,
               secret: str = "") -> dict:
-    """POST JSON with the stdlib. With `secret`, signs the body as X-DTK-Signature."""
+    """POST JSON with the stdlib. With `secret`, sends X-DTK-Timestamp and signs
+    "<timestamp>.<body>" as X-DTK-Signature, so a receiver can reject replays."""
     if not url.startswith(("http://", "https://")):
         raise ProviderError(f"refusing to call '{url}': only http and https URLs are allowed")
     body = json.dumps(payload).encode()
     headers = {"Content-Type": "application/json", **(headers or {})}
     if secret:
-        digest = hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
-        headers["X-DTK-Signature"] = f"sha256={digest}"
+        stamp = str(int(time.time()))
+        digest = hmac.new(secret.encode(), stamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+        headers.update({"X-DTK-Timestamp": stamp, "X-DTK-Signature": f"sha256={digest}"})
     request = urllib.request.Request(url, data=body, headers=headers)
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:

@@ -7,6 +7,8 @@ import os
 import tomllib
 from pathlib import Path
 
+from .core import NotFound
+
 DEFAULTS = {
     "doctype_paths": ["doctypes"],
     "plugins": [],
@@ -18,7 +20,7 @@ DEFAULTS = {
     "sink": {"provider": "stdout"},
     "queue": {"provider": "dir", "path": "inbox"},
     "pipeline": {"max_bytes": 25_000_000, "max_chars": 60000, "repairs": 1,
-                 "chunk_chars": 1200, "chunk_overlap": 150, "embed": True},
+                 "chunk_chars": 1200, "chunk_overlap": 150, "max_chunks": 2000, "embed": True},
     "profiles": {},
 }
 
@@ -43,7 +45,7 @@ def find_config(start: Path | None = None) -> Path | None:
 
 
 def _env_overrides() -> dict:
-    """DTK_LLM__MODEL=x sets llm.model. Values parse as JSON when they can."""
+    """DTK_LLM__MODEL=x sets llm.model. Numbers and true/false are typed; the rest are strings."""
     out: dict = {}
     for key, raw in os.environ.items():
         if not key.startswith("DTK_") or "__" not in key:
@@ -53,7 +55,7 @@ def _env_overrides() -> dict:
         for section in sections:
             node = node.setdefault(section, {})
         try:
-            node[leaf] = json.loads(raw)
+            node[leaf] = json.loads(raw.lower() if raw.lower() in ("true", "false") else raw)
         except ValueError:
             node[leaf] = raw
     return out
@@ -66,10 +68,11 @@ def load(path: Path | None = None, profile: str | None = None) -> dict:
         with open(path, "rb") as fh:
             _merge(cfg, tomllib.load(fh))
     cfg["root"] = str(path.parent if path else Path.cwd())
+    cfg["config_path"] = str(path or "")
     profile = profile or os.environ.get("DTK_PROFILE")
     if profile:
         if profile not in cfg["profiles"]:
-            raise KeyError(f"profile '{profile}' is not defined in {path or 'the defaults'}; "
+            raise NotFound(f"profile '{profile}' is not defined in {path or 'the defaults'}; "
                            f"known: {', '.join(cfg['profiles']) or 'none'}")
         _merge(cfg, copy.deepcopy(cfg["profiles"][profile]))
     cfg["profile"] = profile or ""

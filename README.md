@@ -43,6 +43,7 @@ dtk eval invoice                                      # score against the exampl
 
 `needs_review` is true when the data broke the schema or a business rule. The pipeline
 reports that instead of raising, so a bad extraction reaches a person rather than a log.
+`dtk run` exits 2 when any document needs review, and 1 on an error.
 
 ## How it works
 
@@ -55,9 +56,9 @@ fetch -> parse -> classify -> extract -> validate -> index -> emit
 | fetch | Loads the bytes from a path, `s3://` or `gs://` | fetcher |
 | parse | Bytes to text: txt, html, docx, pdf; OCR for images and scans | parser |
 | classify | Picks the doc type: keyword counts first, a model call only on a tie | llm |
-| extract | Asks the model for JSON matching the schema; retries with the errors listed | llm |
-| validate | JSON Schema, then the doc type's own `hooks.py` rules | doc type |
-| index | Chunks the text, embeds it, stores the vectors | embedder, store |
+| extract | Asks the model for JSON, applies the type's `postprocess` hook, checks the schema; retries with the errors listed | llm |
+| validate | The doc type's own `hooks.py` rules, on data that passed the schema | doc type |
+| index | Chunks the text, embeds it, stores the vectors (a re-run replaces the document's chunks) | embedder, store |
 | emit | Delivers the result: stdout, a file, a signed webhook | sink |
 
 The same pipeline runs from the CLI (`dtk run`), a queue worker (`dtk worker`) and an
@@ -85,8 +86,10 @@ dtk doctypes
 side by side, so you can compare them with `dtk eval invoice@1.0.0` and
 `dtk eval invoice@2.0.0` before switching.
 
-A doc type can override the global model or pipeline settings in its `doctype.toml`, for
-example a larger model for a hard type or smaller chunks for a short one. See
+A doc type can tune the model (`model`, `temperature`, `max_tokens`, `json_mode`,
+`timeout`) and the pipeline settings in its `doctype.toml`, for example a larger model for
+a hard type or smaller chunks for a short one. It cannot change the provider, endpoint or
+credentials: those stay in your config. See
 [docs/DOCTYPES.md](docs/DOCTYPES.md).
 
 ## Choosing a model
@@ -107,7 +110,8 @@ dtk --profile hf run contract.docx
 | AWS Bedrock | `bedrock` | `.[aws]` |
 | Google Vertex AI | `vertex` | `.[gcp]` |
 
-Every setting can also come from the environment: `DTK_LLM__MODEL=...` sets `llm.model`.
+Every setting inside a section can also come from the environment:
+`DTK_LLM__MODEL=...` sets `llm.model`.
 Secrets are never written to the config file; a section names the environment variable
 that holds the key (`api_key_env`, `secret_env`, `dsn_env`).
 
@@ -123,7 +127,15 @@ curl --data-binary @scan.pdf 'http://127.0.0.1:8000/process?name=scan.pdf'
 ```
 
 Set `DTK_API_TOKEN` to require a bearer token. Without it the API accepts any caller, so
-keep it on localhost or behind your own gateway.
+`dtk serve` only binds a public host (as the Docker image does) when the token is set or
+you pass `--no-auth` because a gateway in front enforces access.
+
+The worker reads whatever its queue names. The SQS queue therefore accepts only `s3://`
+URIs by default, and only the buckets listed under `[queue] buckets` when you set that.
+Restrict who can send to the queue as well.
+
+Results contain document content. The `stdout` sink writes them to the process log, which
+suits the CLI; for a deployed worker choose the `file` or `webhook` sink.
 
 ## Adding a provider
 
@@ -145,8 +157,8 @@ are in [doctypekit/base.py](doctypekit/base.py).
 
 The test suite (`python -m unittest discover -s tests`) runs the whole pipeline offline
 with a scripted model. It covers the local providers, the OpenAI-compatible client against
-a local HTTP server, and the request shapes of the Bedrock, Textract, S3 and SQS providers
-against botocore's service models.
+a local HTTP server, the HTTP API, and the request shapes of the Bedrock, Textract, S3 and
+SQS providers against botocore's service models.
 
 Not yet run against a live service: Bedrock, Vertex AI, Document AI, Cloud Storage, the
 in-process Hugging Face provider, Tesseract and pgvector. They are short and follow each
@@ -161,8 +173,13 @@ vendor's documented API, but treat them as unverified until you have run them on
 - The `jsonl` store scans every record on search. Use `pgvector` beyond a few thousand chunks.
 - The schema validator covers the JSON Schema keywords an extraction schema normally uses
   (listed in [doctypekit/schema.py](doctypekit/schema.py)), not `$ref` or `oneOf`.
-- A document longer than `pipeline.max_chars` is truncated before extraction. The result
-  carries a warning when that happens.
+- A document longer than `pipeline.max_chars` is truncated before extraction, and one
+  with more than `pipeline.max_chunks` chunks is indexed only up to that count. The result
+  carries a warning in both cases.
+- The pipeline indexes before it emits. If the sink fails, the chunks are already stored;
+  the retry replaces them.
+- The SQS queue does not extend message visibility. Set the queue's visibility timeout
+  above the slowest document, or a slow one is delivered twice.
 - `hooks.py` is ordinary Python and runs with the pipeline's permissions. Only load doc
   types you trust.
 

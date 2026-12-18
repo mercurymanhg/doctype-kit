@@ -37,12 +37,14 @@ max_chars = 60000
 repairs = 1
 chunk_chars = 1200
 chunk_overlap = 150
+max_chunks = 2000       # chunks indexed per document; the rest are reported and skipped
 embed = true
 
 # --- profiles: each one overrides the sections above -------------------------------
 
 [profiles.aws.parser]
 ocr = "textract"
+region = "us-east-1"
 [profiles.aws.llm]
 provider = "bedrock"
 model = ""              # a Bedrock model id or inference profile id
@@ -56,6 +58,9 @@ provider = "pgvector"
 [profiles.aws.queue]
 provider = "sqs"
 url = ""
+region = "us-east-1"
+allowed_schemes = ["s3"]
+buckets = []            # when set, only these buckets are read
 
 [profiles.gcp.parser]
 ocr = "documentai"

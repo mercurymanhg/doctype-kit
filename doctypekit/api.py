@@ -1,13 +1,15 @@
 """HTTP API. POST the raw file bytes to /process?name=<filename>[&doctype=<ref>].
 
 Set DTK_API_TOKEN to require `Authorization: Bearer <token>`. Without it the API is
-open: bind it to localhost or put it behind your own gateway.
+open, and `dtk serve` then refuses any host but localhost unless told --no-auth.
 """
+import hashlib
 import hmac
 import os
+import sys
 from pathlib import PurePosixPath
 
-from .core import Document, ProviderError, need
+from .core import Document, DocumentError, NotFound, ProviderError, need
 from .pipeline import Pipeline
 
 
@@ -17,6 +19,9 @@ def create_app(cfg: dict):
     app = fastapi.FastAPI(title="doctype-kit")
     pipe = Pipeline(cfg)
     limit = cfg["pipeline"]["max_bytes"]
+    # The caller gets the result in the response; a stdout sink would only copy document
+    # content into the service log.
+    emit = cfg["sink"]["provider"] != "stdout"
 
     def authorise(request):
         token = os.environ.get("DTK_API_TOKEN", "")
@@ -41,15 +46,19 @@ def create_app(cfg: dict):
         if not data:
             raise fastapi.HTTPException(400, "request body is empty")
         filename = PurePosixPath(name.replace("\\", "/")).name or "document"
+        uri = f"upload://{hashlib.sha256(data).hexdigest()[:16]}/{filename}"
         try:
             # ponytail: runs the model call inside the request. Fine for single documents;
             # for volume, upload to storage and let `dtk worker` take it from the queue.
             result = await run_in_threadpool(
-                pipe.run, Document(uri=f"upload://{filename}", name=filename, data=data), doctype)
-        except KeyError as exc:
-            raise fastapi.HTTPException(404, str(exc.args[0])) from exc
-        except ProviderError as exc:
+                pipe.run, Document(uri=uri, name=filename, data=data), doctype, emit)
+        except NotFound as exc:
+            raise fastapi.HTTPException(404, str(exc)) from exc
+        except DocumentError as exc:
             raise fastapi.HTTPException(422, str(exc)) from exc
+        except ProviderError as exc:  # may name internal hosts: log it, do not return it
+            print(f"process {uri}: {exc}", file=sys.stderr)
+            raise fastapi.HTTPException(502, "a backing service failed; see the server log") from exc
         return result.to_dict()
 
     return app

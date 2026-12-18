@@ -49,4 +49,7 @@ def create(kind: str, cfg: dict, name: str | None = None):
     if name not in _REGISTRY[kind]:
         raise ProviderError(
             f"unknown {kind} provider '{name}'. Available: {', '.join(names(kind)) or 'none'}")
-    return _REGISTRY[kind][name](cfg)
+    cls = _REGISTRY[kind][name]
+    if getattr(cls, "needs_model", False) and not cfg.get("model"):
+        raise ProviderError(f"the '{name}' {kind} provider needs a model: set [{kind}] model = \"...\"")
+    return cls(cfg)

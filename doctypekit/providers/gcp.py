@@ -8,7 +8,7 @@ from __future__ import annotations
 import mimetypes
 
 from ..base import LLM, Embedder, Fetcher, Parser
-from ..core import Document, ProviderError, need
+from ..core import Document, DocumentError, need
 from ..registry import register
 
 
@@ -81,7 +81,7 @@ class GcsFetcher(Fetcher):
         bucket, _, key = uri.removeprefix("gs://").partition("/")
         blob = self.client.bucket(bucket).get_blob(key)
         if blob is None:
-            raise ProviderError(f"no such object: {uri}")
+            raise DocumentError(f"no such object: {uri}")
         if blob.size > self.cfg["max_bytes"]:
-            raise ProviderError(f"{uri} is larger than pipeline.max_bytes")
+            raise DocumentError(f"{uri} is larger than pipeline.max_bytes")
         return Document(uri=uri, name=key.rsplit("/", 1)[-1], data=blob.download_as_bytes())

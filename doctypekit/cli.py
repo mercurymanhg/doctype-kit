@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
 from . import __version__, config, doctype, registry
-from .core import ProviderError
+from .core import NotFound, ProviderError
 from .pipeline import Pipeline, evaluate
 
 
@@ -16,14 +17,15 @@ def _pipeline(args) -> Pipeline:
 
 
 def cmd_run(args) -> int:
-    pipe = _pipeline(args)
+    pipe, review = _pipeline(args), False
     for source in args.source:
         result = pipe.run(source, doctype=args.doctype)
+        review = review or result.needs_review
         if pipe.cfg["sink"]["provider"] != "stdout":
             state = "needs review" if result.needs_review else "ok"
             print(f"{source}: {result.doctype} {result.doctype_version} {state}, "
                   f"{len(result.issues)} issues, {result.chunks} chunks")
-    return 0
+    return 2 if review else 0
 
 
 def cmd_doctypes(args) -> int:
@@ -53,8 +55,7 @@ def cmd_eval(args) -> int:
             for row in report["examples"]:
                 print(f"  {row['example']}: {row['fields'] - len(row['wrong'])}/{row['fields']} fields"
                       + (f"  wrong: {', '.join(row['wrong'])}" if row["wrong"] else ""))
-        if report["accuracy"] is not None:
-            worst = min(worst, report["accuracy"])
+        worst = min(worst, report["accuracy"] or 0.0)  # no examples cannot pass a gate
     return 0 if worst >= args.min else 1
 
 
@@ -71,10 +72,10 @@ def cmd_providers(args) -> int:
 
 
 def cmd_doctor(args) -> int:
-    """Build every configured provider. Makes no network call."""
+    """Build every configured provider. Calls no model and no cloud API."""
     pipe = _pipeline(args)
     cfg, failed = pipe.cfg, 0
-    print(f"config    {config.find_config() or '(defaults)'}  profile: {cfg['profile'] or '-'}")
+    print(f"config    {cfg['config_path'] or '(defaults)'}  profile: {cfg['profile'] or '-'}")
     print(f"doctypes  {', '.join(d.ref for d in pipe.doctypes.items) or 'none found'}")
     for kind in ("llm", "embedder", "store", "sink", "queue"):
         try:
@@ -83,19 +84,29 @@ def cmd_doctor(args) -> int:
         except Exception as exc:  # report every broken provider, not only the first
             status, failed = f"FAIL {exc}", failed + 1
         print(f"{kind:9} {cfg[kind]['provider']:14} {status}")
+    try:  # OCR is needed only for images and scans, so a missing one is not a failure
+        pipe.provider("parser", cfg["parser"], cfg["parser"]["ocr"])
+        status = "ok"
+    except Exception as exc:
+        status = f"unavailable: {exc}"
+    print(f"{'ocr':9} {cfg['parser']['ocr']:14} {status}")
     return 1 if failed else 0
 
 
 def cmd_worker(args) -> int:
-    handled = _pipeline(args).work(once=args.once)
-    print(f"handled {handled} documents")
-    return 0
+    handled, failed = _pipeline(args).work(once=args.once)
+    print(f"handled {handled} documents, {failed} failed")
+    return 1 if failed else 0
 
 
 def cmd_serve(args) -> int:
     from .api import create_app
     from .core import need
     cfg = config.load(Path(args.config) if args.config else None, args.profile)
+    local = args.host in ("127.0.0.1", "localhost", "::1")
+    if not (local or os.environ.get("DTK_API_TOKEN") or args.no_auth):
+        raise ProviderError(f"refusing to serve on {args.host} without authentication: "
+                            "set DTK_API_TOKEN, or pass --no-auth if a gateway in front enforces it")
     need("uvicorn", "api").run(create_app(cfg), host=args.host, port=args.port)
     return 0
 
@@ -107,7 +118,7 @@ def main(argv=None) -> int:
     parser.add_argument("--profile", help="profile from the config, e.g. local, aws, gcp")
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("run", help="process documents")
+    p = sub.add_parser("run", help="process documents; exit 2 when one needs review")
     p.add_argument("source", nargs="+", help="file path, s3:// or gs:// URI")
     p.add_argument("--doctype", default="", help="skip classification: name or name@version")
     p.set_defaults(fn=cmd_run)
@@ -141,15 +152,17 @@ def main(argv=None) -> int:
     p = sub.add_parser("serve", help="run the HTTP API")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument("--no-auth", action="store_true", help="allow a public host without DTK_API_TOKEN")
     p.set_defaults(fn=cmd_serve)
 
     args = parser.parse_args(argv)
     try:
         return args.fn(args)
-    except (ProviderError, KeyError, ValueError, FileNotFoundError) as exc:
-        message = exc.args[0] if isinstance(exc, KeyError) and exc.args else exc
-        print(f"dtk: {message}", file=sys.stderr)
-        return 1
+    except KeyError as exc:
+        print(f"dtk: missing setting {exc}", file=sys.stderr)
+    except (ProviderError, NotFound, ValueError, FileNotFoundError) as exc:
+        print(f"dtk: {exc}", file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":

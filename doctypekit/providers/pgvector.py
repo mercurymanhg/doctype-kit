@@ -2,6 +2,9 @@
 
 Connection settings come from the standard PG* environment variables, or from the
 variable named in `dsn_env`. Nothing secret goes in the config file.
+
+The first write runs CREATE EXTENSION IF NOT EXISTS vector. Have a database admin create
+the extension once, so the application role needs no more than its own table.
 """
 from __future__ import annotations
 
@@ -34,27 +37,33 @@ class PgVectorStore(Store):
     def add(self, records):
         if not records:
             return
-        with self._connect() as conn:
-            if not self.ready:
+        if not self.ready:
+            with self._connect() as conn:  # own transaction: a failed insert must not undo it
                 conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
                 conn.execute(
                     f"CREATE TABLE IF NOT EXISTS {self.table} (id text PRIMARY KEY, document text, "
                     f"doctype text, body text, meta jsonb, embedding vector({len(records[0]['vector'])}))")
-                self.ready = True
-            with conn.cursor() as cur:
-                cur.executemany(
-                    f"INSERT INTO {self.table} (id, document, doctype, body, meta, embedding) "
-                    "VALUES (%s, %s, %s, %s, %s, %s::vector) ON CONFLICT (id) DO UPDATE SET "
-                    "body = EXCLUDED.body, meta = EXCLUDED.meta, embedding = EXCLUDED.embedding, "
-                    "doctype = EXCLUDED.doctype",
-                    [(r["id"], r["document"], r["doctype"], r["text"], json.dumps(r["meta"]),
-                      self._literal(r["vector"])) for r in records])
+            self.ready = True
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(f"DELETE FROM {self.table} WHERE document = ANY(%s)",
+                        (sorted({r["document"] for r in records}),))
+            cur.executemany(
+                f"INSERT INTO {self.table} (id, document, doctype, body, meta, embedding) "
+                "VALUES (%s, %s, %s, %s, %s, %s::vector)",
+                [(r["id"], r["document"], r["doctype"], r["text"].replace("\x00", ""),
+                  json.dumps(r["meta"]), self._literal(r["vector"])) for r in records])
 
     def search(self, vector, k=5):
+        try:
+            rows = self._rows(vector, k)
+        except self.psycopg.errors.UndefinedTable:  # nothing has been indexed yet
+            return []
+        return [{"id": r[0], "document": r[1], "doctype": r[2], "text": r[3], "score": round(r[4], 4)}
+                for r in rows]
+
+    def _rows(self, vector, k):
         with self._connect() as conn:
-            rows = conn.execute(
+            return conn.execute(
                 f"SELECT id, document, doctype, body, 1 - (embedding <=> %s::vector) AS score "
                 f"FROM {self.table} ORDER BY embedding <=> %s::vector LIMIT %s",
                 (self._literal(vector), self._literal(vector), k)).fetchall()
-        return [{"id": r[0], "document": r[1], "doctype": r[2], "text": r[3], "score": round(r[4], 4)}
-                for r in rows]

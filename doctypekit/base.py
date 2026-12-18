@@ -25,18 +25,21 @@ class Parser(Provider):
 class LLM(Provider):
     """One completion. `schema` is the JSON Schema the answer must match; providers that
     support constrained output may pass it to the model, the rest ignore it."""
+    needs_model = True
 
     def complete(self, system: str, user: str, schema: dict | None = None) -> str:
         raise NotImplementedError
 
 
 class Embedder(Provider):
+    needs_model = True
     def embed(self, texts: list) -> list:
         raise NotImplementedError
 
 
 class Store(Provider):
-    """Records are dicts with id, document, doctype, text, vector, meta."""
+    """Records are dicts with id, document, doctype, text, vector, meta.
+    `add` replaces whatever was stored before for the same `document` values."""
 
     def add(self, records: list) -> None:
         raise NotImplementedError
