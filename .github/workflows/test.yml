@@ -18,3 +18,9 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: pip install -e '.[dev,aws,pdf]'
       - run: python -m unittest discover -s tests
+  ci:
+    if: always()
+    needs: [test]
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.test.result }}" = "success"
